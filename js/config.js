@@ -2,7 +2,7 @@
 // B-SIDE - Config (Costanti e Configurazione)
 // ============================================
 
-export const APP_VERSION = '2.0.3';
+export const APP_VERSION = '2.0.4';
 export const APP_BUILD_DATE = '2026-12-03';
 
 export const MEDIA_BASE_URL = 'https://media.capital.it';
