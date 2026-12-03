@@ -253,22 +253,21 @@ function onEnded() {
 /**
  * On an unavailable episode during shuffle, move on to a new one after the
  * "episode unavailable" warning, capping consecutive failures.
+ * 'bside:unavailable' is dispatched by network.js only once the server has
+ * confirmed the episode is missing (a network drop triggers a recovery instead).
  */
-function onError() {
+function onUnavailable() {
   if (!shuffleMode) return;
 
-  const err = Engine.audio.error;
-  if (err && err.code === 4) {
-    advancing = false;
-    errorStreak++;
-    if (errorStreak >= MAX_CONSECUTIVE_ERRORS) {
-      deactivateShuffle();
-      showToast('Shuffle interrotto: troppe puntate non disponibili', 'error', 4000);
-      errorStreak = 0;
-      return;
-    }
-    setTimeout(forwardRandom, 400);
+  advancing = false;
+  errorStreak++;
+  if (errorStreak >= MAX_CONSECUTIVE_ERRORS) {
+    deactivateShuffle();
+    showToast('Shuffle interrotto: troppe puntate non disponibili', 'error', 4000);
+    errorStreak = 0;
+    return;
   }
+  setTimeout(forwardRandom, 400);
 }
 
 /**
@@ -288,7 +287,7 @@ export function initRandom() {
 
   Engine.audio.addEventListener('timeupdate', onTimeUpdate);
   Engine.audio.addEventListener('ended', onEnded);
-  Engine.audio.addEventListener('error', onError);
+  Engine.audio.addEventListener('bside:unavailable', onUnavailable);
   Engine.audio.addEventListener('playing', onPlaying);
 
   // Let the day buttons next to play drive the shuffle when it is active

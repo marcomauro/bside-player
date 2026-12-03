@@ -25,15 +25,23 @@ export const Engine = {
     quality: 100
   },
 
+  // Avanzamento reale della riproduzione (usato per rilevare gli stalli)
+  progress: {
+    lastTime: 0,       // currentTime all'ultimo controllo
+    lastChangeAt: 0,   // ultimo istante (ms) in cui l'audio è avanzato davvero
+    lastTickAt: 0,     // istante (ms) dell'ultimo controllo
+    monitor: null      // setInterval del monitor
+  },
+
   // Sistema di recovery
   recovery: {
-    isActive: false,
+    isActive: false,   // c'è un problema in corso di risoluzione
+    inFlight: false,   // un tentativo (o una verifica) è in esecuzione
     attempt: 0,
-    maxAttempts: 35,
+    maxAttempts: 30,
     strategy: 'seek',
-    timer: null,
-    watchdog: null,
-    watchdogTimeout: 20000
+    timer: null,       // prossimo tentativo programmato
+    attemptTimer: null // tempo massimo concesso al tentativo in corso
   },
 
   // Intento utente

@@ -3,7 +3,7 @@
 // ============================================
 
 import { initUI, elements, initProgressBar, initVolumeControl, updateVolIcon, updateNav, initSegmentControls } from './ui.js';
-import { initNetworkMonitoring } from './network.js';
+import { initNetworkMonitoring, initStallMonitor } from './network.js';
 import { initPositionTracking, initLifecycleManagement, initAudioEvents, updatePlayer, initPlayerControls } from './audio.js';
 import { initTheme } from './theme.js';
 import { initFavorites, updateFav } from './favorites.js';
@@ -32,6 +32,7 @@ function init() {
   initPositionTracking();
   initLifecycleManagement();
   initAudioEvents();
+  initStallMonitor();
   initPlayerControls();
   initProgressBar();
   initSegmentControls();

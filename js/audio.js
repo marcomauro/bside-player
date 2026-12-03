@@ -5,11 +5,10 @@
 import { Engine, isPlaying, setIsPlaying } from './engine.js';
 import { formatTime, formatDate, buildUrl } from './utils.js';
 import { savePositionToStorage, loadPositionFromStorage } from './storage.js';
-import { clearRecoveryTimers, scheduleRecovery, recoverySuccess, executeRecovery } from './network.js';
+import { resetRecovery, requestRecovery, handleMediaError, onForeground, markProgress, reloadSource } from './network.js';
 import { elements, updatePlayIcon, updateBufferHealth, getProgressDragging, updateNav, updateActiveSegment } from './ui.js';
 import { updateFav } from './favorites.js';
 import { updateMediaSession, updatePositionState } from './mediasession.js';
-import { showToast } from './toast.js';
 
 // Optional shuffle navigator: when shuffle mode is active it overrides the
 // prev/next day buttons next to the play control. Injected by random.js at
@@ -24,7 +23,7 @@ export function setShuffleNavigator(nav) {
  */
 export function initPositionTracking() {
   Engine.position.saveInterval = setInterval(function() {
-    if (isPlaying && Engine.audio.currentTime > 0) {
+    if (isPlaying && Engine.audio.currentTime > 0 && !Engine.recovery.isActive) {
       Engine.position.current = Engine.audio.currentTime;
 
       if (Math.abs(Engine.audio.currentTime - Engine.position.lastSaved) > 5) {
@@ -45,13 +44,7 @@ export function initLifecycleManagement() {
       }
       savePositionToStorage(elements.datePicker.value);
     } else {
-      if (Engine.intent.shouldBePlaying && !isPlaying) {
-        setTimeout(function() {
-          if (Engine.intent.shouldBePlaying && !isPlaying) {
-            executeRecovery();
-          }
-        }, 300);
-      }
+      onForeground();
     }
   });
 }
@@ -76,10 +69,11 @@ export function initAudioEvents() {
     }
   });
 
+  // Il successo del recupero lo conferma il monitor (network.js) quando
+  // l'audio avanza davvero: 'playing' da solo non basta
   audio.addEventListener('playing', function() {
     setIsPlaying(true);
     updatePlayIcon(true);
-    recoverySuccess();
     updatePositionState();
   });
 
@@ -91,7 +85,8 @@ export function initAudioEvents() {
   audio.addEventListener('timeupdate', function() {
     if (getProgressDragging()) return;
 
-    if (!audio.paused && audio.currentTime > 0) {
+    // Durante un recupero la posizione resta quella dello stallo
+    if (!audio.paused && audio.currentTime > 0 && !Engine.recovery.isActive) {
       Engine.position.current = audio.currentTime;
     }
 
@@ -104,29 +99,10 @@ export function initAudioEvents() {
     updateActiveSegment(audio.currentTime, audio.duration);
   });
 
-  audio.addEventListener('stalled', function() {
-    if (!Engine.intent.shouldBePlaying) return;
-
-    setTimeout(function() {
-      if (Engine.intent.shouldBePlaying && (audio.paused || audio.readyState < 3)) {
-        scheduleRecovery();
-      }
-    }, 4000);
-  });
-
-  audio.addEventListener('waiting', function() {
-    if (!Engine.intent.shouldBePlaying) return;
-
-    setTimeout(function() {
-      if (Engine.intent.shouldBePlaying && (audio.paused || audio.readyState < 3)) {
-        scheduleRecovery();
-      }
-    }, 6000);
-  });
+  // Stalli (waiting/stalled senza ripresa) li rileva il monitor di network.js
+  // dall'avanzamento reale dell'audio.
 
   audio.addEventListener('error', function() {
-    const err = audio.error;
-
     if (Engine.position.current > 0) {
       savePositionToStorage(elements.datePicker.value);
     }
@@ -134,17 +110,8 @@ export function initAudioEvents() {
     setIsPlaying(false);
     updatePlayIcon(false);
 
-    if (!Engine.intent.shouldBePlaying) return;
-
-    // Errore 4 = MEDIA_ERR_SRC_NOT_SUPPORTED (puntata non disponibile)
-    if (err && err.code === 4 && !Engine.recovery.isActive && navigator.onLine) {
-      Engine.intent.shouldBePlaying = false;
-      clearRecoveryTimers();
-      showToast('Puntata non disponibile', 'error', 4000);
-      return;
-    }
-
-    scheduleRecovery();
+    // Puntata mancante o problema di rete: lo decide handleMediaError
+    handleMediaError();
   });
 
   audio.addEventListener('ended', function() {
@@ -152,7 +119,7 @@ export function initAudioEvents() {
     updatePlayIcon(false);
     Engine.intent.shouldBePlaying = false;
     Engine.position.current = 0;
-    clearRecoveryTimers();
+    resetRecovery();
     localStorage.removeItem('bside-pos-' + elements.datePicker.value);
   });
 }
@@ -164,13 +131,11 @@ export function updatePlayer() {
   const d = elements.datePicker.value;
   const url = buildUrl(d);
 
-  clearRecoveryTimers();
+  resetRecovery();
 
   Engine.currentUrl = url;
   Engine.position.current = loadPositionFromStorage(d);
   Engine.position.lastSaved = Engine.position.current;
-  Engine.recovery.attempt = 0;
-  Engine.recovery.isActive = false;
   Engine.intent.shouldBePlaying = false;
 
   Engine.audio.src = url;
@@ -246,77 +211,57 @@ export function initPlayerControls() {
  */
 function handlePlayPause() {
   if (isPlaying) {
-    Engine.intent.shouldBePlaying = false;
-    Engine.recovery.isActive = false;
-    Engine.position.current = Engine.audio.currentTime;
-    clearRecoveryTimers();
-    Engine.audio.pause();
-    savePositionToStorage(elements.datePicker.value);
+    pausePlayback();
   } else {
-    Engine.intent.shouldBePlaying = true;
-    Engine.recovery.isActive = false;
-    Engine.recovery.attempt = 0;
-    clearRecoveryTimers();
-
-    const targetTime = Engine.position.current;
-
-    if (!Engine.audio.src || Engine.audio.error || Engine.audio.readyState === 0) {
-      const url = buildUrl(elements.datePicker.value);
-      Engine.currentUrl = url;
-      Engine.audio.src = url;
-
-      function onReady() {
-        Engine.audio.removeEventListener('canplay', onReady);
-        Engine.audio.removeEventListener('error', onLoadErr);
-
-        if (targetTime > 0 && Engine.audio.duration && targetTime < Engine.audio.duration - 1) {
-          Engine.audio.currentTime = targetTime;
-        }
-
-        Engine.audio.play().catch(function() {
-          Engine.intent.shouldBePlaying = false;
-        });
-      }
-
-      function onLoadErr() {
-        Engine.audio.removeEventListener('canplay', onReady);
-        Engine.audio.removeEventListener('error', onLoadErr);
-        Engine.intent.shouldBePlaying = false;
-        setIsPlaying(false);
-        updatePlayIcon(false);
-      }
-
-      Engine.audio.addEventListener('canplay', onReady);
-      Engine.audio.addEventListener('error', onLoadErr);
-      Engine.audio.load();
-    } else {
-      if (targetTime > 0 && Engine.audio.duration && targetTime < Engine.audio.duration - 1) {
-        Engine.audio.currentTime = targetTime;
-      }
-
-      Engine.audio.play().catch(function(e) {
-        if (e.name === 'NotAllowedError') {
-          Engine.intent.shouldBePlaying = false;
-        } else {
-          const url = buildUrl(elements.datePicker.value);
-          Engine.currentUrl = url;
-          Engine.audio.src = url + '?_t=' + Date.now();
-
-          Engine.audio.addEventListener('canplay', function onR() {
-            Engine.audio.removeEventListener('canplay', onR);
-            if (targetTime > 0 && Engine.audio.duration) {
-              Engine.audio.currentTime = targetTime;
-            }
-            Engine.audio.play().catch(function() {
-              Engine.intent.shouldBePlaying = false;
-            });
-          });
-
-          Engine.audio.load();
-        }
-      });
-    }
+    startPlayback();
   }
+}
+
+/**
+ * Mette in pausa per scelta dell'utente (pulsante o controlli di sistema)
+ */
+export function pausePlayback() {
+  Engine.intent.shouldBePlaying = false;
+  resetRecovery();
+  if (Engine.audio.currentTime > 0) {
+    Engine.position.current = Engine.audio.currentTime;
+  }
+  Engine.audio.pause();
+  savePositionToStorage(elements.datePicker.value);
+}
+
+/**
+ * Avvia o riprende la riproduzione per scelta dell'utente.
+ * Annulla un eventuale recupero in corso e riprova subito.
+ */
+export function startPlayback() {
+  const audio = Engine.audio;
+
+  Engine.intent.shouldBePlaying = true;
+  resetRecovery();
+  markProgress();
+
+  // Sorgente assente, in errore o mai caricata: si ricarica
+  // (anti-cache solo dopo un errore)
+  if (!audio.src || audio.error || audio.readyState === 0) {
+    Engine.currentUrl = buildUrl(elements.datePicker.value);
+    reloadSource({ cacheBust: !!audio.error });
+    return;
+  }
+
+  const targetTime = Engine.position.current;
+  if (targetTime > 0 && audio.duration && targetTime < audio.duration - 1 &&
+      Math.abs(audio.currentTime - targetTime) > 1) {
+    audio.currentTime = targetTime;
+  }
+
+  audio.play().catch(function(e) {
+    if (e && e.name === 'NotAllowedError') {
+      Engine.intent.shouldBePlaying = false;
+    } else {
+      requestRecovery('play-failed', { delay: 0 });
+    }
+  });
 }
 
 /**
