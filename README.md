@@ -35,7 +35,9 @@ A Progressive Web App (PWA) to listen to the **B-SIDE** podcast by Alessio Berta
 
 ### Connection Management
 - Automatic reconnection on network interruption
-- Retry with exponential backoff
+- Stall detection based on actual playback progress (not only browser events)
+- Retry with exponential backoff, alternating a seek and a cache-busted reload
+- A missing episode is confirmed with a HEAD request before giving up, so a network drop is never reported as "episode unavailable"
 - Online/offline detection
 - Playback resumes from interruption point
 - Position saved every 5 seconds
@@ -113,7 +115,7 @@ bside-player/
 
 ### Service Worker caching strategies
 
-- **Audio streams**: network-only, never cached (returns a controlled 503 when offline)
+- **Audio streams**: not intercepted at all — the browser streams them directly (range requests, reconnections), never cached
 - **Static assets** (HTML, CSS, JS, icons): stale-while-revalidate, same-origin GET requests only
 - **Navigation requests**: fall back to the cached `index.html` app shell when offline
 - Cache is versioned via `CACHE_NAME` in `sw.js`: bump it whenever a static asset changes, otherwise users keep receiving stale files

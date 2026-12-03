@@ -5,6 +5,8 @@
 import { Engine } from './engine.js';
 import { formatDate } from './utils.js';
 import { elements } from './ui.js';
+import { startPlayback, pausePlayback } from './audio.js';
+import { resetRecovery } from './network.js';
 
 const SKIP_TIME = 30; // secondi per skip
 
@@ -52,21 +54,15 @@ export function initMediaSession() {
   if (!('mediaSession' in navigator)) return;
 
   // Play
+  // Stessa logica del pulsante play: annulla un recupero in corso e, se la
+  // sorgente è in errore, la ricarica dalla posizione salvata
   navigator.mediaSession.setActionHandler('play', function() {
-    Engine.intent.shouldBePlaying = true;
-
-    if (Engine.position.current > 0 && Engine.audio.duration && Engine.position.current < Engine.audio.duration) {
-      Engine.audio.currentTime = Engine.position.current;
-    }
-
-    Engine.audio.play().catch(function() {});
+    startPlayback();
   });
 
   // Pause
   navigator.mediaSession.setActionHandler('pause', function() {
-    Engine.position.current = Engine.audio.currentTime;
-    Engine.intent.shouldBePlaying = false;
-    Engine.audio.pause();
+    pausePlayback();
   });
 
   // Seek backward (-30s) - mostra pulsante su Android
@@ -116,6 +112,7 @@ export function initMediaSession() {
   try {
     navigator.mediaSession.setActionHandler('stop', function() {
       Engine.intent.shouldBePlaying = false;
+      resetRecovery();
       Engine.audio.pause();
       Engine.audio.currentTime = 0;
       Engine.position.current = 0;

@@ -9,7 +9,7 @@ import { Engine } from './engine.js';
  * Salva la posizione corrente nel localStorage
  */
 export function savePositionToStorage(dateValue) {
-  if (!dateValue || !Engine.audio.currentTime) return;
+  if (!dateValue || !(Engine.position.current > 0)) return;
 
   const key = STORAGE_KEYS.POSITION_PREFIX + dateValue;
   const data = {

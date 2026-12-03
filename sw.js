@@ -2,7 +2,7 @@
 // B-SIDE Service Worker v1.0
 // ============================================
 
-const CACHE_NAME = 'bside-cache-v11';
+const CACHE_NAME = 'bside-cache-v12';
 
 // Asset statici da cachare all'installazione
 const STATIC_ASSETS = [
@@ -95,21 +95,14 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // === AUDIO STREAMING: Network Only ===
-  // Non cachare mai l'audio - deve sempre passare dalla rete
+  // === AUDIO STREAMING: bypass completo ===
+  // L'audio non passa dal Service Worker: lo gestisce direttamente il browser
+  // (range request, riconnessioni, buffering). Farlo transitare dal SW
+  // provocava blocchi silenziosi (SW terminato o fetch appesa senza timeout)
+  // e trasformava i cali di rete in un 503 che l'elemento audio leggeva come
+  // "sorgente non supportata" (errore 4).
   if (url.hostname === 'media.capital.it' ||
       url.pathname.endsWith('.mp3')) {
-    event.respondWith(
-      fetch(event.request)
-        .catch((err) => {
-          console.log('[SW] Audio fetch failed:', err);
-          // Restituisci un errore gestibile
-          return new Response(null, {
-            status: 503,
-            statusText: 'Audio not available offline'
-          });
-        })
-    );
     return;
   }
   
