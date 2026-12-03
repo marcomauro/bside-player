@@ -94,9 +94,25 @@ function checkAndUpdateSleep() {
   }
 
   // Aggiorna display
-  const m = Math.floor(rem / 60000);
-  const s = Math.floor((rem % 60000) / 1000);
-  elements.sleepCountdown.textContent = m + ':' + (s < 10 ? '0' : '') + s;
+  elements.sleepCountdown.textContent = formatCountdown(rem);
+}
+
+/**
+ * Formatta il tempo rimanente per il pulsante (largo 36px):
+ * da un'ora in su "1h29" (ore e minuti), sotto l'ora "m:ss"
+ * @param {number} rem - Millisecondi rimanenti
+ * @returns {string}
+ */
+function formatCountdown(rem) {
+  const totalSec = Math.floor(rem / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+
+  if (h > 0) {
+    return h + 'h' + (m < 10 ? '0' : '') + m;
+  }
+  return m + ':' + (s < 10 ? '0' : '') + s;
 }
 
 /**
@@ -135,7 +151,5 @@ function updateSleepDisplay() {
     return;
   }
 
-  const m = Math.floor(rem / 60000);
-  const s = Math.floor((rem % 60000) / 1000);
-  elements.sleepCountdown.textContent = m + ':' + (s < 10 ? '0' : '') + s;
+  elements.sleepCountdown.textContent = formatCountdown(rem);
 }

@@ -29,7 +29,8 @@ A Progressive Web App (PWA) to listen to the **B-SIDE** podcast by Alessio Berta
 - Persistent across sessions
 
 ### Sleep Timer
-- Auto-stop after 5, 15, 30, 45, or 60 minutes
+- Auto-stop after 30 minutes, 60 minutes, 1 hour 30 minutes, or 2 hours
+- Countdown shown as `1h29` above one hour, `m:ss` below
 - Real-time countdown display
 - Automatically pauses playback
 
